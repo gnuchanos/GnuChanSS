@@ -52,7 +52,7 @@ DESKTOP_FILE = APPS_DIR / "gnuchanss.desktop"
 # replaced on every install, exactly as the window manager's is: the installer
 # owns that file, and a machine installing a new build has to get the settings
 # that build ships with.
-CONFIG_SOURCE = ROOT / "GnuChanSS_config" / "GnuChanSS.conf"
+CONFIG_SOURCE = ROOT / "config" / "config.conf"
 CONFIG_DIR_NAME = "GnuChanSS"
 CONFIG_FILE_NAME = "GnuChanSS.conf"
 
@@ -313,7 +313,7 @@ def desktop_entry() -> str:
     return "\n".join([
         "[Desktop Entry]",
         "Type=Application",
-        "Name=GnuChanSS",
+        "Name=GnuChan Screen Saver",
         "Comment=GnuchanOS screen saver",
         f"Exec={BIN_DIR / PROGRAM}",
         f"TryExec={BIN_DIR / PROGRAM}",

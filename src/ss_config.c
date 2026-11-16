@@ -196,7 +196,7 @@ int ss_config_load_default(SsConfig *config) {
         snprintf(legacy, sizeof(legacy), "%s", path);
         char *suffix = strrchr(legacy, '.');
         if (suffix && strcmp(suffix, ".conf") == 0) {
-            strcpy(suffix, ".py");
+            memcpy(suffix, ".py", 4);
             if (access(legacy, R_OK) == 0) {
                 snprintf(path, sizeof(path), "%s", legacy);
             }
