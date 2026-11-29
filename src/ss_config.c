@@ -8,8 +8,8 @@
  *
  *     gcl_SS.Effect(
  *         Name="pipe",               which effect: "pipe" or "3dwall"
- *         PrimaryColor="#d400ff",    the effect's colour
- *         BackgroundColor="#27022b", what it draws over
+ *         PrimaryColor="#c77dff",    the effect's colour
+ *         BackgroundColor="#1a0b2e", what it draws over
  *         IdleSeconds=300,           how long the desk is quiet first
  *         Inhibit=True,              take the ScreenSaver D-Bus name
  *     )
@@ -37,8 +37,8 @@ void ss_config_defaults(SsConfig *config) {
     config->effect = SS_EFFECT_PIPE;
     /* The desktop's own purple and its dark background, as names; they are
        resolved to pixels by whoever has a display. */
-    snprintf(config->primary, sizeof(config->primary), "#d400ff");
-    snprintf(config->background, sizeof(config->background), "#27022b");
+    snprintf(config->primary, sizeof(config->primary), "#c77dff");
+    snprintf(config->background, sizeof(config->background), "#1a0b2e");
     config->idle_seconds = 300;
     config->inhibit = 1;
     config->error[0] = '\0';
@@ -136,6 +136,26 @@ char *ss_config_path(char *buffer, unsigned int size) {
     return buffer;
 }
 
+
+static void apply_system_theme(SsConfig *config) {
+    typedef struct { const char *name; const char *primary; const char *bg; } P;
+    static const P presets[] = {
+        {"Purple","#c77dff","#1a0b2e"},{"Black","#c4c4c4","#101010"},{"White","#414141","#ffffff"},
+        {"Gray","#a0a0a0","#101010"},{"Blue","#55a5ff","#161e27"},{"Green","#5bd27a","#17231a"},
+        {"Orange","#ff9c52","#271e16"},{"Yellow","#e7c43c","#252214"},{"Red","#ff6678","#27181a"},{"Pink","#ff78b7","#271a20"},
+    };
+    char sys[1024]; const char *xdg=getenv("XDG_CONFIG_HOME"), *home=getenv("HOME");
+    if(xdg&&*xdg) snprintf(sys,sizeof(sys),"%s/GnuChanSettings/system.conf",xdg);
+    else if(home&&*home) snprintf(sys,sizeof(sys),"%s/.config/GnuChanSettings/system.conf",home);
+    else return;
+    FILE *f=fopen(sys,"r"); if(!f) return; char line[512],name[64]="Purple";
+    while(fgets(line,sizeof(line),f)){char *p=line; while(*p==' '||*p=='\t')p++; if(strncmp(p,"ThemeColor",10)!=0) continue; char *eq=strchr(p,'='); if(!eq) continue; char *v=eq+1; while(*v==' '||*v=='\t'||*v=='"'||*v=='\'')v++; size_t n=strcspn(v," \t\r\n\"'#;,"); if(n>0&&n<sizeof(name)){memcpy(name,v,n);name[n]='\0';} break;}
+    fclose(f);
+    for(size_t i=0;i<sizeof(presets)/sizeof(presets[0]);i++){ if(strcmp(presets[i].name,name)!=0) continue;
+        snprintf(config->primary,sizeof(config->primary),"%s",presets[i].primary);
+        snprintf(config->background,sizeof(config->background),"%s",presets[i].bg);
+        return; }
+}
 int ss_config_load(SsConfig *config, const char *path) {
     /* The defaults are laid down first, and the walk only ever changes what
        the file names. That is what makes a settings file able to name one
@@ -145,6 +165,7 @@ int ss_config_load(SsConfig *config, const char *path) {
     if (!path || !path[0]) {
         snprintf(config->error, sizeof(config->error),
                  "no settings file was found");
+        apply_system_theme(config);
         return -1;
     }
 
@@ -181,6 +202,7 @@ int ss_config_load(SsConfig *config, const char *path) {
     if (config->idle_seconds < 1) {
         config->idle_seconds = 1;
     }
+    apply_system_theme(config);
     return 0;
 }
 

@@ -6,7 +6,7 @@
  * syntax is also accepted for migration; nothing is interpreted as Python or
  * executed.
  *
- *     gcl_SS.Effect(Name="pipe", PrimaryColor="#d400ff", IdleSeconds=300)
+ *     gcl_SS.Effect(Name="pipe", PrimaryColor="#c77dff", IdleSeconds=300)
  *
  * It reads assignments and legacy calls with named arguments, and the values
  * a person writes —

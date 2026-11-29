@@ -137,21 +137,49 @@ static unsigned long alloc_rgb(Display *display, double r, double g, double b) {
     return 0;
 }
 
-/* Build the worms' palette: a walk round the violet-to-magenta part of the
-   colour wheel, and for each step three colours — the worm's body, a much
-   darker version for its outline, and a much paler one for the shine down its
-   back — plus the white of the eyes. Made once, on the first frame, when there
-   is a display to allocate colours on. */
+static void pixel_to_rgb(Display *display, unsigned long pixel, double rgb[3]) {
+    Colormap cm = DefaultColormap(display, DefaultScreen(display));
+    XColor c;
+    memset(&c, 0, sizeof(c));
+    c.pixel = pixel;
+    XQueryColor(display, cm, &c);
+    rgb[0] = c.red / 65535.0;
+    rgb[1] = c.green / 65535.0;
+    rgb[2] = c.blue / 65535.0;
+}
+
+static void rgb_to_hsv(double r, double g, double b, double *h, double *s, double *v) {
+    double mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    double mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    double d = mx - mn;
+    *v = mx;
+    *s = mx > 0.0001 ? d / mx : 0.0;
+    *h = 0.0;
+    if (d > 0.0001) {
+        if (mx == r) *h = 60.0 * fmod((g - b) / d, 6.0);
+        else if (mx == g) *h = 60.0 * ((b - r) / d + 2.0);
+        else *h = 60.0 * ((r - g) / d + 4.0);
+        if (*h < 0.0) *h += 360.0;
+    }
+}
+
+/* Build the worms' palette from the session's primary colour, so the effect
+   follows the selected system theme instead of hardcoded purple. */
 static void prepare_palette(SsEffect *effect, Display *display) {
     if (effect->colours_ready) {
         return;
     }
+    double prgb[3], h, s, v;
+    pixel_to_rgb(display, effect->primary, prgb);
+    rgb_to_hsv(prgb[0], prgb[1], prgb[2], &h, &s, &v);
+    int gray = s < 0.08;
     for (int i = 0; i < SS_PIPE_COLOURS; i++) {
         double t = (double)i / (double)(SS_PIPE_COLOURS - 1);
-        double hue = 258.0 + t * 46.0;    /* indigo -> purple -> magenta */
-        double sat = 0.70 + 0.30 * sin(t * 3.14159);
-        double val = 0.62 + t * 0.34;     /* deeper at one end, brighter at
-                                             the other */
+        double hue = gray ? 0.0 : h - 20.0 + t * 40.0;
+        double sat = gray ? 0.0 : (0.55 + 0.30 * sin(t * 3.14159)) * (s < 1.0 ? s : 1.0);
+        double val = gray ? (0.45 + t * 0.45) : (0.55 + t * 0.35);
+        if (hue < 0.0) hue += 360.0;
+        if (hue >= 360.0) hue -= 360.0;
         double rgb[3];
         hsv_to_rgb(hue, sat, val, rgb);
 
@@ -164,7 +192,7 @@ static void prepare_palette(SsEffect *effect, Display *display) {
         effect->palette_dark[i] = outline ? outline : effect->background;
 
         double pale[3];
-        hsv_to_rgb(hue, sat * 0.45, val + (1.0 - val) * 0.55, pale);
+        hsv_to_rgb(hue, gray ? 0.0 : sat * 0.45, val + (1.0 - val) * 0.55, pale);
         unsigned long shine = alloc_rgb(display, pale[0], pale[1], pale[2]);
         effect->belly[i] = shine ? shine : body;
     }
@@ -563,64 +591,60 @@ static void maze_choose_next(SsEffect *effect) {
     effect->target_y = open_y[best];
 }
 
-/* Build the maze's palette from the two session colours. A wall's face is the
-   primary colour shaded down towards the background as it gets further away, so
-   distance reads as the corridor darkening into the fog; the ceiling and the
-   floor are the background a shade pulled towards the wall. Made once, on the
-   first frame, when there is a display to allocate colours on. */
+/* Build the maze's palette from the session's primary colour, so the 3D wall
+   follows the selected system theme instead of hardcoded purple. */
 static void prepare_maze(SsEffect *effect, Display *display) {
     if (effect->maze_ready) {
         return;
     }
-    /* The two wall orientations are TWO DIFFERENT PURPLES and not one shade
-     * apart, because that is what a person reads the corridors by: a wall you
-     * walk up to (seen square, one hue) and the wall of a corridor running
-     * away to the side (seen edge on, another hue) have to tell apart at a
-     * glance, or the maze is a flat wall of colour sliding past. On top of
-     * each the distance is run from bright (near) down to the background
-     * (far), so a corridor darkens into the distance and the walk reads as
-     * movement.
-     *
-     * The ramps are built in HSV and not by mixing towards the background: a
-     * mix towards a dark background turns every purple into the same muddy
-     * near-black, which is the flatness this replaces. */
+    double prgb[3], h, s, v;
+    pixel_to_rgb(display, effect->primary, prgb);
+    rgb_to_hsv(prgb[0], prgb[1], prgb[2], &h, &s, &v);
+    int gray = s < 0.08;
+    double base_h = gray ? 0.0 : h;
+    double base_s = gray ? 0.0 : s;
+
     for (int shade = 0; shade < SS_MAZE_SHADES; shade++) {
         double fade = 1.0 - (double)shade / (double)(SS_MAZE_SHADES - 1);
-
-        /* A wall faced square: a bright violet. */
+        double face_h = gray ? 0.0 : fmod(base_h + 2.0 + 360.0, 360.0);
+        double face_s = gray ? 0.0 : (0.45 + 0.20 * fade) * (base_s < 1.0 ? base_s : 1.0);
+        double face_v = gray ? (0.28 + 0.52 * fade) : (0.30 + 0.62 * fade);
         double face[3];
-        hsv_to_rgb(282.0, 0.62 + 0.20 * fade, 0.30 + 0.62 * fade, face);
+        hsv_to_rgb(face_h, face_s, face_v, face);
         unsigned long face_pixel = alloc_rgb(display, face[0], face[1], face[2]);
         effect->maze_wall[0][shade] = face_pixel ? face_pixel : effect->primary;
 
-        /* A wall seen edge on: a deeper, bluer purple, so a side corridor and
-         * a wall ahead are never mistaken for each other. */
+        double side_h = gray ? 0.0 : fmod(base_h - 20.0 + 360.0, 360.0);
+        double side_s = gray ? 0.0 : (0.50 + 0.18 * fade) * (base_s < 1.0 ? base_s : 1.0);
+        double side_v = gray ? (0.18 + 0.40 * fade) : (0.20 + 0.48 * fade);
         double side[3];
-        hsv_to_rgb(256.0, 0.70 + 0.18 * fade, 0.20 + 0.48 * fade, side);
+        hsv_to_rgb(side_h, side_s, side_v, side);
         unsigned long side_pixel = alloc_rgb(display, side[0], side[1], side[2]);
         effect->maze_wall[1][shade] = side_pixel ? side_pixel : effect->primary;
     }
 
-    /* The bright line where two faces meet — a corner of a corridor. Without
-     * it a turn is only a change of hue; with it the corner is a drawn edge,
-     * which is what makes the shape of the maze read. */
     {
+        double edge_h = gray ? 0.0 : fmod(base_h + 10.0, 360.0);
+        double edge_s = gray ? 0.0 : base_s * 0.55;
+        double edge_v = gray ? 0.85 : 0.96;
         double edge[3];
-        hsv_to_rgb(292.0, 0.55, 0.96, edge);
+        hsv_to_rgb(edge_h, edge_s, edge_v, edge);
         unsigned long e = alloc_rgb(display, edge[0], edge[1], edge[2]);
         effect->maze_edge = e ? e : effect->primary;
     }
 
-    /* The floor and the ceiling: pulls of the wall hue, the floor a touch
-     * brighter than the ceiling so the two bands of the corridor tell apart. */
     {
+        double floor_h = gray ? 0.0 : base_h;
+        double floor_s = gray ? 0.0 : base_s * 0.5;
+        double floor_v = gray ? 0.22 : 0.24;
         double floor[3];
-        hsv_to_rgb(280.0, 0.60, 0.24, floor);
+        hsv_to_rgb(floor_h, floor_s, floor_v, floor);
         unsigned long f = alloc_rgb(display, floor[0], floor[1], floor[2]);
         effect->maze_floor = f ? f : effect->background;
 
+        double ceil_v = gray ? 0.14 : 0.15;
         double ceiling[3];
-        hsv_to_rgb(280.0, 0.60, 0.15, ceiling);
+        hsv_to_rgb(floor_h, floor_s, ceil_v, ceiling);
         unsigned long c = alloc_rgb(display, ceiling[0], ceiling[1], ceiling[2]);
         effect->maze_ceiling = c ? c : effect->background;
     }
